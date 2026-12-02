@@ -30,7 +30,7 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 torch.use_deterministic_algorithms(True)
 
 
-TRAIN_NAME = "chromatic-laughter-5-1116"
+TRAIN_NAME = "chromatic-laughter-5-1121"
 
 
 def parse_arguments():

@@ -9,7 +9,7 @@ from torch.utils.data import Dataset
 from torchvision.transforms import v2 as transforms
 
 from .common import to_scaled_tensor
-from .postprocessing import regression_to_rails
+from .postprocessing import regression_to_rails_v1, regression_to_rails_v2
 
 from configs.constants import FIXME_VERSION
 
@@ -75,24 +75,24 @@ class PathsDataset(Dataset):
         annotation = self.annotations[img_name]
         rails_mask = self.generate_rails_mask(img.size, annotation)
         img, rails_mask = self.random_crop(img, rails_mask)
-        # img, rails_mask = self.random_flip_lr(img, rails_mask)
+        img, rails_mask = self.random_flip_lr(img, rails_mask)
         if self.to_tensor:
             img = self.to_tensor(img)
         if self.img_aug:
             img = self.img_aug(img)
         if self.method == "regression":
             if FIXME_VERSION:
-                path_gt, ylim_gt = self.generate_target_regression_v1(rails_mask)
-            else:
                 path_gt, ylim_gt = self.generate_target_regression_v2(rails_mask)
+            else:
+                path_gt, ylim_gt = self.generate_target_regression_v1(rails_mask)
             if self.to_tensor:
                 path_gt = torch.from_numpy(path_gt)
                 ylim_gt = torch.tensor(ylim_gt)
             # FIXME: Jn
-            if FIXME_VERSION:
-                self._save_debug_vis_v2(img, path_gt, ylim_gt, img_name, rails_mask)
-            else:
-                self._save_debug_vis_v1(img, path_gt, ylim_gt, img_name, rails_mask)
+            # if FIXME_VERSION:
+            #     self._save_debug_vis_v2(img, path_gt, ylim_gt, img_name, rails_mask)
+            # else:
+            #     self._save_debug_vis_v1(img, path_gt, ylim_gt, img_name, rails_mask)
 
             # self._save_debug_vis(img, path_gt, ylim_gt, img_name, rails_mask)
             return img, path_gt, ylim_gt
@@ -542,12 +542,19 @@ class PathsDataset(Dataset):
             target[row, rails_points[0] : rails_points[1] + 1] = 255
         return Image.fromarray(target)
 
+    def get_perspective_weight_limit(self, percentile, logger):
+        if FIXME_VERSION:
+            self.get_perspective_weight_limit_v1(percentile, logger)
+        else:
+            self.get_perspective_weight_limit_v2(percentile, logger)
+
+
     def get_perspective_weight_limit_v1(self, percentile, logger):
         logger.info("\nCalculating perspective weight limit...")
         weights = []
         for i in range(len(self)):
             _, traj, ylim = self[i]
-            rails = regression_to_rails(traj.numpy(), ylim.item())
+            rails = regression_to_rails_v1(traj.numpy(), ylim.item())
             left_rail, right_rail = rails
             rail_width = right_rail[:, 0] - left_rail[:, 0]
             weight = 1 / rail_width
@@ -564,7 +571,7 @@ class PathsDataset(Dataset):
             _, traj, ylim = self[i]
             traj_np = traj.numpy() if isinstance(traj, torch.Tensor) else np.asarray(traj)
             ylim_np = ylim.numpy() if isinstance(ylim, torch.Tensor) else np.asarray(ylim)
-            rails = regression_to_rails(traj_np, ylim_np)
+            rails = regression_to_rails_v2(traj_np, ylim_np)
             if rails.shape[1] == 0:
                 continue
             left_rail, right_rail = rails

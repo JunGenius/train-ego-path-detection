@@ -41,6 +41,7 @@ def main(args):
         runtime="onnx",
         device="cpu",
     )
+    
 
 if __name__ == "__main__":
     args = parse_arguments()

@@ -1,5 +1,5 @@
 # training configuration
-epochs: 100  # number of epochs to train the model
+epochs: 500  # number of epochs to train the model
 batch_size: 16  # batch size for the dataloader
 learning_rate: 0.0001  # learning rate for the optimizer
 ylimit_loss_weight: 0.5  # weight coefficient for the loss function (see paper eq. 3)

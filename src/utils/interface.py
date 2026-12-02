@@ -4,6 +4,7 @@ import os
 import numpy as np
 import torch
 import yaml
+import onnx
 from PIL import Image
 from torchvision.transforms import v2 as transforms
 
@@ -12,7 +13,8 @@ from .autocrop import Autocropper
 from .common import to_scaled_tensor
 from .postprocessing import (
     classifications_to_rails,
-    regression_to_rails,
+    regression_to_rails_v1,
+    regression_to_rails_v2,
     scale_mask,
     scale_rails,
 )
@@ -61,6 +63,8 @@ class Detector:
             self.ctx = self.cuda.Device(device).retain_primary_context()
             self.ctx.push()
             self.exectx, self.bindings, self.shapes = self.init_model_tensorrt()
+        elif self.runtime == "onnx":
+            self.torch_convert_to_onnx()
         else:
             raise ValueError
 
@@ -149,6 +153,39 @@ class Detector:
             f.write(engine.serialize())
         os.remove("temp.onnx")
 
+    def torch_convert_to_onnx(self, precision="fp16"):
+        pytorch_model = self.init_model_pytorch()
+        dummy_input = torch.rand((1, *self.config["input_shape"])).to(self.device)
+
+        os.makedirs("./output", exist_ok=True)
+        temp_onnx_path = "./output/temp.onnx"
+        temp_data_path = "./output/temp.onnx.data"
+        final_onnx_path = "./output/egopath.onnx"
+
+        # 若之前残留了外部权重文件，先删除以免冲突
+        if os.path.exists(temp_data_path):
+            os.remove(temp_data_path)
+
+        torch.onnx.export(
+            pytorch_model,
+            dummy_input,
+            temp_onnx_path,
+            opset_version=11,
+            do_constant_folding=True,
+        )
+
+        # 加载完整权重并保存为单个独立 .onnx 文件
+        onnx_model = onnx.load(temp_onnx_path, load_external_data=True)
+        onnx.save_model(onnx_model, final_onnx_path, save_as_external_data=False)
+
+        # 清理临时文件
+        if os.path.exists(temp_onnx_path):
+            os.remove(temp_onnx_path)
+        if os.path.exists(temp_data_path):
+            os.remove(temp_data_path)
+
+        print("............................................convert onnx")
+
     def infer_model_pytorch(self, img):
         tensor = to_scaled_tensor(img).unsqueeze(0).to(self.device)
         tensor = transforms.Resize(self.config["input_shape"][1:][::-1])(tensor)
@@ -204,7 +241,7 @@ class Detector:
             if not FIXME_VERSION:
                 traj = pred[:, :-1].reshape(2, self.config["anchors"])
                 ylim = 1 / (1 + np.exp(-pred[:, -1].item()))  # sigmoid
-                rails = regression_to_rails(traj, ylim)
+                rails = regression_to_rails_v1(traj, ylim)
                 rails = scale_rails(rails, crop_coords, original_shape)
                 rails = np.round(rails).astype(int)
                 res = rails.tolist()
@@ -214,7 +251,7 @@ class Detector:
                 traj = pred[:, :-2].reshape(2, anchors)
                 ylim_logits = pred[:, -2:].reshape(-1)
                 ylim = 1.0 / (1.0 + np.exp(-ylim_logits))  # shape: (2,) -> [y_start, y_end]
-                rails = regression_to_rails(traj, ylim)
+                rails = regression_to_rails_v2(traj, ylim)
                 rails = scale_rails(rails, crop_coords, original_shape)
                 rails = np.round(rails).astype(int)
                 res = rails.tolist()
